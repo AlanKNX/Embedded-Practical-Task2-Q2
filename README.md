@@ -1,69 +1,47 @@
-| Supported Targets | ESP32 | ESP32-C2 | ESP32-C3 | ESP32-C5 | ESP32-C6 | ESP32-C61 | ESP32-H2 | ESP32-H21 | ESP32-P4 | ESP32-S2 | ESP32-S3 |
-| ----------------- | ----- | -------- | -------- | -------- | -------- | --------- | -------- | --------- | -------- | -------- | -------- |
+# Practical Task 2 — Question 2: Pre-Emptive Priority Scheduling (Water-Tank Station Calculation Jobs)
 
-# Blink Example
+FreeRTOS pre-emptive priority scheduling implementation on the **Seeed Studio XIAO ESP32-C3** using ESP-IDF. Five independent calculation jobs are created in ascending priority order (**A → B → C → D → E**) while `app_main()` temporarily holds Priority `6`, ensuring all five tasks enter the **Ready** state simultaneously and execute strictly in descending priority order (**E → D → C → B → A**).
 
-(See the README.md file in the upper level 'examples' directory for more information about examples.)
+---
 
-This example demonstrates how to blink a LED by using the GPIO driver or using the [led_strip](https://components.espressif.com/component/espressif/led_strip) library if the LED is addressable e.g. [WS2812](https://cdn-shop.adafruit.com/datasheets/WS2812B.pdf). The `led_strip` library is installed via [component manager](main/idf_component.yml).
+## Task Priorities & Computation Specifications
 
-## How to Use Example
+| Task | Priority | Creation Order | Completion Order | Real-World Job | Formula | Expected |
+| :--- | :---: | :---: | :---: | :--- | :--- | :---: |
+| **Task E** | `5` (Highest) | 5th | **1st** | Overflow safety water-surface area | $E = \pi r^2 + 2\pi r^2 \ (r = 1.5\text{ m})$ | `21.206` |
+| **Task D** | `4` | 4th | **2nd** | Pump reliability (Poisson $k = 0..2$) | $D = 1 + 4/1! + 4^2/2!$ | `13` |
+| **Task C** | `3` | 3rd | **3rd** | Load index of five pump lines | $C = \sum_{n=1}^{5} (n+3)/n$ | `11.85` |
+| **Task B** | `2` | 2nd | **4th** | Sensor-drift compensation ($e^2 - 1$) | $B = \sum_{m=1}^{5} 2^m/m!$ | `6.2667` |
+| **Task A** | `1` (Lowest) | 1st | **5th** | End-of-shift flow totaliser ($x = 0..20$) | $A = \sum_{x=0}^{20} [x + (x+5)]$ | `525` |
 
-Before project configuration and build, be sure to set the correct chip target using `idf.py set-target <chip_name>`.
+---
 
-### Hardware Required
+## Scheduling Architecture & Synchronization
 
-* A development board with normal LED or addressable LED on-board (e.g., ESP32-S3-DevKitC, ESP32-C6-DevKitC etc.)
-* A USB cable for Power supply and programming
+* **Atomic Task Creation (`PRIO_CREATOR = 6`):** `app_main()` raises its own priority above Task E (`5`) before calling `xTaskCreate()` for Tasks A, B, C, D, and E in order. This prevents Task B (`2`) from pre-empting `app_main()` mid-creation and guarantees all five tasks become **Ready** at the exact same instant.
+* **Strict Priority Execution:** Because each task has a unique priority (`1`–`5`) and performs non-blocking arithmetic without `vTaskDelay()`, the single-core FreeRTOS scheduler runs each task to completion (`vTaskDelete(NULL)`) strictly in descending priority order (**E → D → C → B → A**).
+* **Completion Sync & Verification (`s_done_sem`):** `app_main()` blocks on a counting semaphore (`xSemaphoreCreateCounting(5, 0)`) until all five tasks finish, then prints a formatted **Expected vs. Printed Verification Table** over UART, updates the OLED with `ORDER: E>D>C>B>A`, and turns on all three status LEDs.
 
-See [Development Boards](https://www.espressif.com/en/products/devkits) for more information about it.
+---
 
-### Configure the Project
+## Hardware Pinout
 
-Open the project configuration menu (`idf.py menuconfig`).
+| Signal / Peripheral | XIAO ESP32-C3 Pin | Connection / Notes |
+| :--- | :--- | :--- |
+| **Red LED** | `GPIO3` (D1) | 220 Ω–330 Ω series resistor to GND (all-jobs-complete indicator) |
+| **Green LED** | `GPIO4` (D2) | 220 Ω–330 Ω series resistor to GND (all-jobs-complete indicator) |
+| **Yellow LED** | `GPIO5` (D3) | 220 Ω–330 Ω series resistor to GND (all-jobs-complete indicator) |
+| **OLED SDA** | `GPIO6` (D4) | SSD1306 128×32 I2C (`0x3C`) — displays `ALL 5 JOBS DONE` & `ORDER: E>D>C>B>A` |
+| **OLED SCL** | `GPIO7` (D5) | SSD1306 128×32 I2C (`0x3C`) |
+| **USB Serial** | USB-C | 115200 baud console output (iteration partial sums & verification table) |
 
-In the `Example Configuration` menu:
+---
 
-* Select the LED type in the `Blink LED type` option.
-  * Use `GPIO` for regular LED
-  * Use `LED strip` for addressable LED
-* If the LED type is `LED strip`, select the backend peripheral
-  * `RMT` is only available for ESP targets with RMT peripheral supported
-  * `SPI` is available for all ESP targets
-* Set the GPIO number used for the signal in the `Blink GPIO number` option.
-* Set the blinking period in the `Blink period in ms` option.
-
-### Build and Flash
-
-Run `idf.py -p PORT flash monitor` to build, flash and monitor the project.
-
-(To exit the serial monitor, type ``Ctrl-]``.)
-
-See the [Getting Started Guide](https://docs.espressif.com/projects/esp-idf/en/latest/get-started/index.html) for full steps to configure and use ESP-IDF to build projects.
-
-## Example Output
-
-As you run the example, you will see the LED blinking, according to the previously defined period. For the addressable LED, you can also change the LED color by setting the `led_strip_set_pixel(led_strip, 0, 16, 16, 16);` (LED Strip, Pixel Number, Red, Green, Blue) with values from 0 to 255 in the [source file](main/blink_example_main.c).
+## Repository Structure
 
 ```text
-I (315) example: Example configured to blink addressable LED!
-I (325) example: Turning the LED OFF!
-I (1325) example: Turning the LED ON!
-I (2325) example: Turning the LED OFF!
-I (3325) example: Turning the LED ON!
-I (4325) example: Turning the LED OFF!
-I (5325) example: Turning the LED ON!
-I (6325) example: Turning the LED OFF!
-I (7325) example: Turning the LED ON!
-I (8325) example: Turning the LED OFF!
-```
-
-Note: The color order could be different according to the LED model.
-
-The pixel number indicates the pixel position in the LED strip. For a single LED, use 0.
-
-## Troubleshooting
-
-* If the LED isn't blinking, check the GPIO or the LED type selection in the `Example Configuration` menu.
-
-For any technical queries, please open an [issue](https://github.com/espressif/esp-idf/issues) on GitHub. We will get back to you soon.
+├── CMakeLists.txt          # Top-level ESP-IDF project configuration
+├── sdkconfig               # Saved FreeRTOS configuration (CONFIG_FREERTOS_HZ=100)
+└── main/
+    ├── CMakeLists.txt      # Component dependencies (esp_driver_gpio, esp_driver_i2c, esp_timer)
+    └── main.c              # Tasks A–E, priority-guarded creation, OLED & verification table
